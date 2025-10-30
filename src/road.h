@@ -20,6 +20,16 @@ public:
     void setCenterLine(const QPolygonF& centerLine);
     void setWidth(float width) { m_width = width; }
     
+    // 循线点结构
+    struct LinePoint {
+        QPointF position;
+        float direction;
+        float curvature;
+        float speedLimit;
+    };
+    
+    QVector<LinePoint> getLinePoints() const { return m_linePoints; }
+    
     // 道路边界
     QPolygonF getLeftBoundary() const;
     QPolygonF getRightBoundary() const;
@@ -52,6 +62,15 @@ public:
     void createSShapeRoad(const QPointF& start, const QPointF& end, float width, float amplitude);
     void createRectangularTrack(const QPointF& center, float width, float height, float roadWidth);
     
+    // 新增：各种弯道赛道
+    void createRightAngleTurn(const QPointF& start, float width, bool turnRight = true);
+    void createUTurn(const QPointF& start, float width, float radius, bool turnRight = true);
+    void createSharpTurn(const QPointF& start, float width, float angle = 60.0f, bool turnRight = true);
+    void createMultipleSCurve(const QPointF& start, const QPointF& end, float width, int numCurves = 3);
+    void createOvalTrack(const QPointF& center, float length, float width, float trackWidth);
+    void createComplexTrack(const QPointF& start, float trackWidth);
+    void createZigzagTrack(const QPointF& start, float width, int segments = 5, float amplitude = 50.0f);
+    
     // 障碍物
     struct Obstacle {
         QPointF position;
@@ -81,6 +100,7 @@ private:
     RoadType m_type;           // 道路类型
     
     QVector<Obstacle> m_obstacles;  // 障碍物列表
+    QVector<LinePoint> m_linePoints; // 循线点列表
     
     // 内部计算方法
     void updateBoundaries() const;
@@ -93,6 +113,10 @@ private:
     mutable QPolygonF m_leftBoundary;
     mutable QPolygonF m_rightBoundary;
     mutable bool m_boundariesDirty;
+    
+    // 循线点生成
+    void createLineFollowingPoints();
+    void createObstacleAvoidancePoints();
 };
 
 #endif // ROAD_H

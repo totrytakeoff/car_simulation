@@ -1,6 +1,8 @@
 #include "controlpanel.h"
 #include "car.h"
 #include "road.h"
+#include "openglwidget.h"
+#include "controlalgorithm.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QGridLayout>
@@ -21,6 +23,8 @@ ControlPanel::ControlPanel(QWidget *parent)
     : QWidget(parent)
     , m_car(nullptr)
     , m_road(nullptr)
+    , m_glWidget(nullptr)
+    , m_controlAlgorithm(nullptr)
 {
     setupUI();
 }
@@ -37,6 +41,57 @@ void ControlPanel::setRoad(Road* road)
     updateRoadControls();
 }
 
+void ControlPanel::setOpenGLWidget(OpenGLWidget* glWidget)
+{
+    m_glWidget = glWidget;
+    
+    // 同步显示选项状态
+    if (m_glWidget) {
+        m_showGridCheck->setChecked(m_glWidget->getShowGrid());
+        m_showSensorsCheck->setChecked(m_glWidget->getShowSensors());
+        m_showSensorRaysCheck->setChecked(m_glWidget->getShowSensorRays());
+        m_showCoordinatesCheck->setChecked(m_glWidget->getShowCoordinates());
+    }
+}
+
+void ControlPanel::setControlAlgorithm(ControlAlgorithm* algorithm)
+{
+    m_controlAlgorithm = algorithm;
+    
+    // 同步PID参数显示
+    if (m_controlAlgorithm) {
+        const PIDParams& params = m_controlAlgorithm->getPIDParams();
+        m_kpSpin->blockSignals(true);
+        m_kiSpin->blockSignals(true);
+        m_kdSpin->blockSignals(true);
+        m_maxIntegralSpin->blockSignals(true);
+        m_maxOutputSpin->blockSignals(true);
+        
+        m_kpSpin->setValue(params.kp);
+        m_kiSpin->setValue(params.ki);
+        m_kdSpin->setValue(params.kd);
+        m_maxIntegralSpin->setValue(params.maxIntegral);
+        m_maxOutputSpin->setValue(params.maxOutput);
+        
+        m_kpSpin->blockSignals(false);
+        m_kiSpin->blockSignals(false);
+        m_kdSpin->blockSignals(false);
+        m_maxIntegralSpin->blockSignals(false);
+        m_maxOutputSpin->blockSignals(false);
+        
+        // 同步基础速度显示
+        float baseSpeed = m_controlAlgorithm->getBaseSpeed();
+        m_baseSpeedSpin->blockSignals(true);
+        m_baseSpeedSlider->blockSignals(true);
+        
+        m_baseSpeedSpin->setValue(baseSpeed);
+        m_baseSpeedSlider->setValue(static_cast<int>(baseSpeed));
+        
+        m_baseSpeedSpin->blockSignals(false);
+        m_baseSpeedSlider->blockSignals(false);
+    }
+}
+
 void ControlPanel::setupUI()
 {
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
@@ -51,14 +106,14 @@ void ControlPanel::setupUI()
     // 小车参数标签页
     setupCarTab();
     
+    // 小车控制标签页（原代码编辑标签页，调整到第3位）
+    setupCodeTab();
+    
     // 道路设置标签页
     setupRoadTab();
     
     // 传感器配置标签页
     setupSensorTab();
-    
-    // 代码编辑标签页
-    setupCodeTab();
     
     setLayout(mainLayout);
 }
@@ -127,10 +182,16 @@ void ControlPanel::setupSimulationTab()
     m_tabWidget->addTab(simTab, "仿真控制");
     
     // 连接信号
-    connect(m_startBtn, &QPushButton::clicked, this, &ControlPanel::onStartSimulation);
+    connect(m_startBtn, &QPushButton::clicked, this, &ControlPanel::onStartClicked);
     connect(m_pauseBtn, &QPushButton::clicked, this, &ControlPanel::onPauseSimulation);
     connect(m_stopBtn, &QPushButton::clicked, this, &ControlPanel::onStopSimulation);
-    connect(m_resetBtn, &QPushButton::clicked, this, &ControlPanel::onResetSimulation);
+    connect(m_resetBtn, &QPushButton::clicked, this, &ControlPanel::onResetClicked);
+    
+    // 连接显示选项信号
+    connect(m_showGridCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
+    connect(m_showSensorsCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
+    connect(m_showSensorRaysCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
+    connect(m_showCoordinatesCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
 }
 
 void ControlPanel::setupCarTab()
@@ -221,18 +282,109 @@ void ControlPanel::setupCarTab()
     
     manualLayout->addLayout(motorControlLayout);
     
+    QHBoxLayout* applyLayout = new QHBoxLayout();
+    QPushButton* applyMotorsBtn = new QPushButton("应用电机");
     QPushButton* stopMotorsBtn = new QPushButton("停止电机");
-    manualLayout->addWidget(stopMotorsBtn);
+    applyLayout->addWidget(applyMotorsBtn);
+    applyLayout->addWidget(stopMotorsBtn);
+    manualLayout->addLayout(applyLayout);
     
     layout->addWidget(manualGroup);
+    
+    // 小车位置和角度调整
+    QGroupBox* positionGroup = new QGroupBox("位置和角度");
+    QGridLayout* posLayout = new QGridLayout(positionGroup);
+    
+    posLayout->addWidget(new QLabel("X坐标:"), 0, 0);
+    m_carPosXSpin = new QDoubleSpinBox();
+    m_carPosXSpin->setRange(-1000.0, 1000.0);
+    m_carPosXSpin->setValue(0.0);
+    m_carPosXSpin->setSingleStep(1.0);
+    posLayout->addWidget(m_carPosXSpin, 0, 1);
+    
+    posLayout->addWidget(new QLabel("Y坐标:"), 1, 0);
+    m_carPosYSpin = new QDoubleSpinBox();
+    m_carPosYSpin->setRange(-1000.0, 1000.0);
+    m_carPosYSpin->setValue(0.0);
+    m_carPosYSpin->setSingleStep(1.0);
+    posLayout->addWidget(m_carPosYSpin, 1, 1);
+    
+    posLayout->addWidget(new QLabel("角度(度):"), 2, 0);
+    m_carRotationSpin = new QDoubleSpinBox();
+    m_carRotationSpin->setRange(0.0, 360.0);
+    m_carRotationSpin->setValue(0.0);
+    m_carRotationSpin->setSingleStep(1.0);
+    m_carRotationSpin->setDecimals(1);
+    m_carRotationSpin->setToolTip("小车朝向角度（0度=向右，90度=向上）");
+    posLayout->addWidget(m_carRotationSpin, 2, 1);
+    
+    // 角度滑块（0-360度）
+    m_carRotationSlider = new QSlider(Qt::Horizontal);
+    m_carRotationSlider->setRange(0, 360);
+    m_carRotationSlider->setValue(0);
+    m_carRotationSlider->setTickPosition(QSlider::TicksBelow);
+    m_carRotationSlider->setTickInterval(45); // 每45度一个刻度
+    m_carRotationSlider->setToolTip("拖动调节角度（0-360度）");
+    posLayout->addWidget(m_carRotationSlider, 3, 0, 1, 2);
+    
+    QHBoxLayout* posButtonLayout = new QHBoxLayout();
+    QPushButton* applyPosBtn = new QPushButton("应用位置");
+    QPushButton* resetPosBtn = new QPushButton("重置到起点");
+    posButtonLayout->addWidget(applyPosBtn);
+    posButtonLayout->addWidget(resetPosBtn);
+    posLayout->addLayout(posButtonLayout, 4, 0, 1, 2);
+    
+    // 添加提示信息
+    QLabel* tipLabel = new QLabel("💡 提示：点击小车选中，方向键移动，Q/E旋转，拖动滑块调角度");
+    tipLabel->setStyleSheet("QLabel { color: #666; font-size: 11px; }");
+    tipLabel->setWordWrap(true);
+    posLayout->addWidget(tipLabel, 5, 0, 1, 2);
+    
+    layout->addWidget(positionGroup);
     
     layout->addStretch();
     
     m_tabWidget->addTab(carTab, "小车参数");
     
+    // 连接位置和角度信号
+    connect(applyPosBtn, &QPushButton::clicked, this, &ControlPanel::onCarPositionChanged);
+    connect(resetPosBtn, &QPushButton::clicked, this, &ControlPanel::onResetClicked);
+    
+    // 旋转滑块与数值框联动
+    connect(m_carRotationSlider, &QSlider::valueChanged, [this](int value) {
+        m_carRotationSpin->blockSignals(true);
+        m_carRotationSpin->setValue(value);
+        m_carRotationSpin->blockSignals(false);
+        
+        if (m_car) {
+            // 将角度转换为弧度
+            float radians = qDegreesToRadians(static_cast<float>(value));
+            m_car->setRotation(radians);
+            if (m_glWidget) {
+                m_glWidget->update();
+            }
+        }
+    });
+    
+    connect(m_carRotationSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double value) {
+        m_carRotationSlider->blockSignals(true);
+        m_carRotationSlider->setValue(static_cast<int>(value));
+        m_carRotationSlider->blockSignals(false);
+        
+        if (m_car) {
+            // 将角度转换为弧度
+            float radians = qDegreesToRadians(static_cast<float>(value));
+            m_car->setRotation(radians);
+            if (m_glWidget) {
+                m_glWidget->update();
+            }
+        }
+    });
+    
     // 连接信号
     connect(m_leftMotorSlider, &QSlider::valueChanged, this, &ControlPanel::onMotorControlChanged);
     connect(m_rightMotorSlider, &QSlider::valueChanged, this, &ControlPanel::onMotorControlChanged);
+    connect(applyMotorsBtn, &QPushButton::clicked, this, &ControlPanel::onApplyMotors);
     connect(stopMotorsBtn, &QPushButton::clicked, this, &ControlPanel::onStopMotors);
 }
 
@@ -246,9 +398,18 @@ void ControlPanel::setupRoadTab()
     QVBoxLayout* typeLayout = new QVBoxLayout(typeGroup);
     
     m_roadTypeCombo = new QComboBox();
-    m_roadTypeCombo->addItem("直线道路", static_cast<int>(Road::STRAIGHT));
-    m_roadTypeCombo->addItem("曲线道路", static_cast<int>(Road::CURVE));
-    m_roadTypeCombo->addItem("交叉路口", static_cast<int>(Road::INTERSECTION));
+    // 基础赛道
+    m_roadTypeCombo->addItem("直线赛道", static_cast<int>(Road::STRAIGHT));
+    m_roadTypeCombo->addItem("S形弯道", static_cast<int>(Road::CURVE));
+    m_roadTypeCombo->addItem("矩形跑道", static_cast<int>(Road::INTERSECTION));
+    // 新增赛道
+    m_roadTypeCombo->addItem("直角弯道（90度）", 100);
+    m_roadTypeCombo->addItem("操场赛道（完整闭环）", 101);
+    m_roadTypeCombo->addItem("锐角弯道（60度）", 102);
+    m_roadTypeCombo->addItem("连续S弯（3个）", 103);
+    m_roadTypeCombo->addItem("椭圆赛道", 104);
+    m_roadTypeCombo->addItem("综合赛道", 105);
+    m_roadTypeCombo->addItem("之字形赛道", 106);
     typeLayout->addWidget(m_roadTypeCombo);
     
     layout->addWidget(typeGroup);
@@ -408,6 +569,127 @@ void ControlPanel::setupCodeTab()
     
     layout->addWidget(editorGroup);
     
+    // PID参数调参
+    QGroupBox* pidGroup = new QGroupBox("PID参数调参");
+    QGridLayout* pidLayout = new QGridLayout(pidGroup);
+    
+    pidLayout->addWidget(new QLabel("Kp (比例):"), 0, 0);
+    m_kpSpin = new QDoubleSpinBox();
+    m_kpSpin->setRange(0.0, 20.0);
+    m_kpSpin->setValue(8.0);  // 默认值：8.0
+    m_kpSpin->setSingleStep(0.5);
+    m_kpSpin->setDecimals(2);
+    m_kpSpin->setToolTip("比例增益：控制响应速度（推荐5-10）");
+    pidLayout->addWidget(m_kpSpin, 0, 1);
+    
+    pidLayout->addWidget(new QLabel("Ki (积分):"), 1, 0);
+    m_kiSpin = new QDoubleSpinBox();
+    m_kiSpin->setRange(0.0, 1.0);
+    m_kiSpin->setValue(0.05);  // 默认值：0.05
+    m_kiSpin->setSingleStep(0.01);
+    m_kiSpin->setDecimals(3);
+    m_kiSpin->setToolTip("积分增益：消除稳态误差（推荐0.03-0.1）");
+    pidLayout->addWidget(m_kiSpin, 1, 1);
+    
+    pidLayout->addWidget(new QLabel("Kd (微分):"), 2, 0);
+    m_kdSpin = new QDoubleSpinBox();
+    m_kdSpin->setRange(0.0, 10.0);
+    m_kdSpin->setValue(2.0);  // 默认值：2.0
+    m_kdSpin->setSingleStep(0.5);
+    m_kdSpin->setDecimals(2);
+    m_kdSpin->setToolTip("微分增益：抑制超调（推荐1-4）");
+    pidLayout->addWidget(m_kdSpin, 2, 1);
+    
+    pidLayout->addWidget(new QLabel("积分限幅:"), 3, 0);
+    m_maxIntegralSpin = new QDoubleSpinBox();
+    m_maxIntegralSpin->setRange(0.0, 1000.0);
+    m_maxIntegralSpin->setValue(50.0);  // 默认值：50.0
+    m_maxIntegralSpin->setSingleStep(10.0);
+    m_maxIntegralSpin->setToolTip("积分限幅：防止积分饱和");
+    pidLayout->addWidget(m_maxIntegralSpin, 3, 1);
+    
+    pidLayout->addWidget(new QLabel("输出限幅:"), 4, 0);
+    m_maxOutputSpin = new QDoubleSpinBox();
+    m_maxOutputSpin->setRange(0.0, 200.0);
+    m_maxOutputSpin->setValue(100.0);  // 默认值：100.0
+    m_maxOutputSpin->setSingleStep(10.0);
+    m_maxOutputSpin->setToolTip("输出限幅：限制最大修正量");
+    pidLayout->addWidget(m_maxOutputSpin, 4, 1);
+    
+    QHBoxLayout* pidButtonLayout = new QHBoxLayout();
+    QPushButton* applyPidBtn = new QPushButton("应用PID参数");
+    QPushButton* resetPidBtn = new QPushButton("重置到默认值");
+    applyPidBtn->setToolTip("将当前参数应用到控制算法");
+    resetPidBtn->setToolTip("重置为推荐的默认参数");
+    pidButtonLayout->addWidget(applyPidBtn);
+    pidButtonLayout->addWidget(resetPidBtn);
+    pidLayout->addLayout(pidButtonLayout, 5, 0, 1, 2);
+    
+    // 添加说明标签
+    QLabel* pidHintLabel = new QLabel("💡 调参建议：先调Kp，再调Kd，最后调Ki");
+    pidHintLabel->setStyleSheet("QLabel { color: #666; font-size: 11px; }");
+    pidHintLabel->setWordWrap(true);
+    pidLayout->addWidget(pidHintLabel, 6, 0, 1, 2);
+    
+    layout->addWidget(pidGroup);
+    
+    // 基础速度设置
+    QGroupBox* speedGroup = new QGroupBox("基础速度设置");
+    QGridLayout* speedLayout = new QGridLayout(speedGroup);
+    
+    speedLayout->addWidget(new QLabel("基础速度:"), 0, 0);
+    m_baseSpeedSpin = new QDoubleSpinBox();
+    m_baseSpeedSpin->setRange(0.0, 500.0);  // 扩大到0-500！
+    m_baseSpeedSpin->setValue(40.0);  // 默认40
+    m_baseSpeedSpin->setSingleStep(10.0);  // 步长改为10
+    m_baseSpeedSpin->setDecimals(0);  // 整数显示
+    m_baseSpeedSpin->setSuffix(" %");
+    m_baseSpeedSpin->setToolTip("设置循线时的基础速度（0-500，挑战极限！）");
+    speedLayout->addWidget(m_baseSpeedSpin, 0, 1);
+    
+    // 速度滑块
+    m_baseSpeedSlider = new QSlider(Qt::Horizontal);
+    m_baseSpeedSlider->setRange(0, 500);  // 扩大到0-500！
+    m_baseSpeedSlider->setValue(40);
+    m_baseSpeedSlider->setTickPosition(QSlider::TicksBelow);
+    m_baseSpeedSlider->setTickInterval(50);  // 调整刻度间隔为50
+    m_baseSpeedSlider->setToolTip("拖动调节速度（0-500，挑战极限！）");
+    speedLayout->addWidget(m_baseSpeedSlider, 1, 0, 1, 2);
+    
+    QHBoxLayout* speedButtonLayout = new QHBoxLayout();
+    QPushButton* applySpeedBtn = new QPushButton("应用速度");
+    QPushButton* resetSpeedBtn = new QPushButton("重置速度");
+    applySpeedBtn->setToolTip("将当前速度应用到控制算法");
+    resetSpeedBtn->setToolTip("重置为默认速度40");
+    speedButtonLayout->addWidget(applySpeedBtn);
+    speedButtonLayout->addWidget(resetSpeedBtn);
+    speedLayout->addLayout(speedButtonLayout, 2, 0, 1, 2);
+    
+    // 速度说明
+    QLabel* speedHintLabel = new QLabel(
+        "💡 说明：基础速度范围0-500 🚀\n"
+        "   • 常规：40-80 | 高速：100-200\n"
+        "   • 超高速：200-350 ⚡ | 极限：350-500 💥\n"
+        "   • 转弯自动减速62.5%-87.5%\n"
+        "   • 速度越高PID越难控制，需调高Kp/Kd");
+    speedHintLabel->setStyleSheet("QLabel { color: #666; font-size: 11px; }");
+    speedHintLabel->setWordWrap(true);
+    speedLayout->addWidget(speedHintLabel, 3, 0, 1, 2);
+    
+    layout->addWidget(speedGroup);
+    
+    // 连接速度滑块和输入框
+    connect(m_baseSpeedSlider, &QSlider::valueChanged, [this](int value) {
+        m_baseSpeedSpin->setValue(value);
+    });
+    connect(m_baseSpeedSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double value) {
+        m_baseSpeedSlider->setValue(static_cast<int>(value));
+    });
+    
+    // 连接速度按钮
+    connect(applySpeedBtn, &QPushButton::clicked, this, &ControlPanel::onApplyBaseSpeed);
+    connect(resetSpeedBtn, &QPushButton::clicked, this, &ControlPanel::onResetBaseSpeed);
+    
     // 代码模板
     QGroupBox* templateGroup = new QGroupBox("代码模板");
     QVBoxLayout* templateLayout = new QVBoxLayout(templateGroup);
@@ -424,7 +706,7 @@ void ControlPanel::setupCodeTab()
     
     layout->addStretch();
     
-    m_tabWidget->addTab(codeTab, "控制代码");
+    m_tabWidget->addTab(codeTab, "小车控制");
     
     // 连接信号
     connect(compileBtn, &QPushButton::clicked, this, &ControlPanel::onCompileCode);
@@ -433,6 +715,10 @@ void ControlPanel::setupCodeTab()
     connect(lineFollowBtn, &QPushButton::clicked, this, &ControlPanel::onLoadLineFollowTemplate);
     connect(obstacleAvoidBtn, &QPushButton::clicked, this, &ControlPanel::onLoadObstacleAvoidTemplate);
     connect(parkingBtn, &QPushButton::clicked, this, &ControlPanel::onLoadParkingTemplate);
+    
+    // 连接PID参数按钮
+    connect(applyPidBtn, &QPushButton::clicked, this, &ControlPanel::onApplyPID);
+    connect(resetPidBtn, &QPushButton::clicked, this, &ControlPanel::onResetPID);
 }
 
 void ControlPanel::updateCarControls()
@@ -443,6 +729,28 @@ void ControlPanel::updateCarControls()
     m_carWidthSpin->setValue(m_car->getWidth());
     m_carHeightSpin->setValue(m_car->getHeight());
     m_wheelbaseSpin->setValue(m_car->getWheelbase());
+    
+    // 更新位置和角度显示
+    QPointF pos = m_car->getPosition();
+    m_carPosXSpin->setValue(pos.x());
+    m_carPosYSpin->setValue(pos.y());
+    
+    // 获取弧度并转换为角度
+    float rotationRadians = m_car->getRotation();
+    float rotationDegrees = qRadiansToDegrees(rotationRadians);
+    
+    // 归一化到0-360范围
+    while (rotationDegrees < 0.0f) rotationDegrees += 360.0f;
+    while (rotationDegrees >= 360.0f) rotationDegrees -= 360.0f;
+    
+    m_carRotationSpin->blockSignals(true);
+    m_carRotationSlider->blockSignals(true);
+    
+    m_carRotationSpin->setValue(rotationDegrees);
+    m_carRotationSlider->setValue(static_cast<int>(rotationDegrees));
+    
+    m_carRotationSpin->blockSignals(false);
+    m_carRotationSlider->blockSignals(false);
     
     // 更新传感器列表
     m_sensorListCombo->clear();
@@ -489,6 +797,18 @@ void ControlPanel::onMotorControlChanged()
     m_leftMotorLabel->setText(QString::number(leftSpeed));
     m_rightMotorLabel->setText(QString::number(rightSpeed));
     
+    // 不立即应用电机速度，只更新显示
+    // m_car->setMotorSpeeds(leftSpeed, rightSpeed);
+}
+
+void ControlPanel::onApplyMotors()
+{
+    if (!m_car) return;
+    
+    int leftSpeed = m_leftMotorSlider->value();
+    int rightSpeed = m_rightMotorSlider->value();
+    
+    // 应用电机速度
     m_car->setMotorSpeeds(leftSpeed, rightSpeed);
 }
 
@@ -508,18 +828,74 @@ void ControlPanel::onRoadTypeChanged()
     if (!m_road) return;
     
     int index = m_roadTypeCombo->currentData().toInt();
-    Road::RoadType type = static_cast<Road::RoadType>(index);
+    float width = m_roadWidthSpin->value();
     
+    // 处理新增赛道
+    if (index >= 100) {
+        switch (index) {
+        case 100: // 直角弯道
+            m_road->createRightAngleTurn(QPointF(-300, -50), width, true);
+            break;
+        case 101: // U型弯道
+            m_road->createUTurn(QPointF(-300, 0), width, 80.0f, true);
+            break;
+        case 102: // 锐角弯道
+            m_road->createSharpTurn(QPointF(-300, 0), width, 60.0f, true);
+            break;
+        case 103: // 连续S弯
+            m_road->createMultipleSCurve(QPointF(-300, 0), QPointF(300, 0), width, 3);
+            break;
+        case 104: // 椭圆赛道
+            m_road->createOvalTrack(QPointF(0, 0), 400.0f, 250.0f, width);
+            break;
+        case 105: // 综合赛道
+            m_road->createComplexTrack(QPointF(-400, 0), width);
+            break;
+        case 106: // 之字形赛道
+            m_road->createZigzagTrack(QPointF(-300, 0), width, 5, 50.0f);
+            break;
+        }
+        
+        // 重置小车位置
+        if (m_car) {
+            m_car->setPosition(QPointF(-250, 0));
+            m_car->setRotation(0);
+            m_car->stop();
+        }
+        
+        // 更新视图
+        if (m_glWidget) {
+            m_glWidget->fitToScreen();
+            m_glWidget->update();
+        }
+        return;
+    }
+    
+    // 处理基础赛道
+    Road::RoadType type = static_cast<Road::RoadType>(index);
     switch (type) {
     case Road::STRAIGHT:
-        m_road->createStraightRoad(QPointF(-200, 0), QPointF(200, 0), m_roadWidthSpin->value());
+        m_road->createStraightRoad(QPointF(-200, 0), QPointF(200, 0), width);
         break;
     case Road::CURVE:
-        m_road->createSShapeRoad(QPointF(-200, 0), QPointF(200, 0), m_roadWidthSpin->value(), 50.0f);
+        m_road->createSShapeRoad(QPointF(-200, 0), QPointF(200, 0), width, 50.0f);
         break;
     case Road::INTERSECTION:
-        m_road->createRectangularTrack(QPointF(0, 0), 300.0f, 200.0f, m_roadWidthSpin->value());
+        m_road->createRectangularTrack(QPointF(0, 0), 300.0f, 200.0f, width);
         break;
+    }
+    
+    // 重置小车位置
+    if (m_car) {
+        m_car->setPosition(QPointF(-200, 0));
+        m_car->setRotation(0);
+        m_car->stop();
+    }
+    
+    // 更新视图
+    if (m_glWidget) {
+        m_glWidget->fitToScreen();
+        m_glWidget->update();
     }
 }
 
@@ -637,7 +1013,22 @@ void ControlPanel::onMotorSpeedChanged()
 
 void ControlPanel::onCarPositionChanged()
 {
-    // 小车位置变化处理
+    if (!m_car) return;
+    
+    // 应用位置和角度
+    QPointF newPos(m_carPosXSpin->value(), m_carPosYSpin->value());
+    float newRotationDegrees = m_carRotationSpin->value();
+    
+    // 将角度转换为弧度
+    float newRotationRadians = qDegreesToRadians(newRotationDegrees);
+    
+    m_car->setPosition(newPos);
+    m_car->setRotation(newRotationRadians);
+    
+    // 更新OpenGL显示
+    if (m_glWidget) {
+        m_glWidget->update();
+    }
 }
 
 void ControlPanel::onCarRotationChanged()
@@ -689,5 +1080,73 @@ void ControlPanel::onSpeedChanged()
 
 void ControlPanel::onRenderOptionChanged()
 {
-    // 渲染选项变化处理
+    if (!m_glWidget) return;
+    
+    // 更新OpenGLWidget的显示选项
+    m_glWidget->setShowGrid(m_showGridCheck->isChecked());
+    m_glWidget->setShowSensors(m_showSensorsCheck->isChecked());
+    m_glWidget->setShowSensorRays(m_showSensorRaysCheck->isChecked());
+    m_glWidget->setShowCoordinates(m_showCoordinatesCheck->isChecked());
+}
+
+void ControlPanel::onApplyPID()
+{
+    if (!m_controlAlgorithm) {
+        qDebug() << "控制算法未设置";
+        return;
+    }
+    
+    // 读取用户输入的PID参数
+    PIDParams params;
+    params.kp = m_kpSpin->value();
+    params.ki = m_kiSpin->value();
+    params.kd = m_kdSpin->value();
+    params.maxIntegral = m_maxIntegralSpin->value();
+    params.maxOutput = m_maxOutputSpin->value();
+    
+    // 应用到控制算法
+    m_controlAlgorithm->setPIDParams(params);
+    
+    qDebug() << QString("PID参数已应用: Kp=%.2f, Ki=%.3f, Kd=%.2f, MaxI=%.1f, MaxO=%.1f")
+                .arg(params.kp).arg(params.ki).arg(params.kd)
+                .arg(params.maxIntegral).arg(params.maxOutput);
+}
+
+void ControlPanel::onResetPID()
+{
+    // 重置为推荐的默认值
+    m_kpSpin->setValue(8.0);
+    m_kiSpin->setValue(0.05);
+    m_kdSpin->setValue(2.0);
+    m_maxIntegralSpin->setValue(50.0);
+    m_maxOutputSpin->setValue(100.0);
+    
+    // 自动应用
+    onApplyPID();
+    
+    qDebug() << "PID参数已重置为默认值";
+}
+
+void ControlPanel::onApplyBaseSpeed()
+{
+    if (!m_controlAlgorithm) {
+        qDebug() << "控制算法未设置";
+        return;
+    }
+    
+    float speed = m_baseSpeedSpin->value();
+    m_controlAlgorithm->setBaseSpeed(speed);
+    
+    qDebug() << QString("基础速度已应用: %.1f").arg(speed);
+}
+
+void ControlPanel::onResetBaseSpeed()
+{
+    // 重置为默认值40
+    m_baseSpeedSpin->setValue(40.0);
+    
+    // 自动应用
+    onApplyBaseSpeed();
+    
+    qDebug() << "基础速度已重置为默认值40";
 }

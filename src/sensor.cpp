@@ -2,13 +2,15 @@
 #include "road.h"
 #include <QtMath>
 #include <QLineF>
+#include <QRandomGenerator>
+#include <QDebug>
 
 Sensor::Sensor(SensorType type, QObject *parent)
     : QObject(parent)
     , m_type(type)
     , m_localPosition(0, 0)
     , m_angle(0)
-    , m_range(100.0f)
+    , m_range(20.0f)  // 20cm检测范围，更合理
     , m_fov(M_PI / 6.0f)  // 30度视场角
     , m_value(0.0f)
     , m_vectorValue(0, 0, 0)
@@ -70,11 +72,16 @@ void Sensor::update(const QPointF& carPosition, float carRotation, const Road* r
         m_value = qBound(0.0f, m_value, 1.0f);
     }
     
-    // 发送信号
+    // 发送信号（只在状态显著变化时发送）
     if (wasActive != m_active) {
         emit activeChanged(m_active);
     }
-    emit valueChanged(m_value);
+    // 只在值变化超过阈值时发送信号，避免频繁跳变
+    static float lastValue = 0.0f;
+    if (qAbs(m_value - lastValue) > 0.05f) { // 5%的变化阈值
+        emit valueChanged(m_value);
+        lastValue = m_value;
+    }
 }
 
 void Sensor::calibrate(float minValue, float maxValue)
@@ -95,13 +102,32 @@ float Sensor::detectLine(const QPointF& worldPosition, float worldAngle, const R
 {
     Road::LineInfo lineInfo = road->detectLineAt(worldPosition, worldAngle, m_range);
     
-    if (lineInfo.detected) {
-        // 将距离转换为传感器值 (0-1)
-        float normalizedDistance = 1.0f - (lineInfo.distance / m_range);
-        return normalizedDistance * lineInfo.confidence;
+    if (lineInfo.detected && lineInfo.confidence > 0.1f) {
+        // 灰度传感器：检测到黑线时返回高值（接近1.0），白色区域返回低值（接近0）
+        // 使用confidence作为主要值，因为它已经考虑了距离因素
+        float grayValue = lineInfo.confidence;
+        
+        // 添加极少量噪声模拟真实传感器
+        float noise = (QRandomGenerator::global()->bounded(100) - 50) / 5000.0f; // ±0.01的噪声
+        grayValue += noise;
+        
+        // 限制在0-1范围内
+        grayValue = qBound(0.0f, grayValue, 1.0f);
+        
+        // 静态调试：偶尔输出传感器值
+        static int counter = 0;
+        if (++counter % 100 == 0) {
+            qDebug() << QString("传感器检测: 位置(%.1f, %.1f), 距离=%.2f, 置信度=%.2f, 值=%.2f")
+                        .arg(worldPosition.x()).arg(worldPosition.y())
+                        .arg(lineInfo.distance).arg(lineInfo.confidence).arg(grayValue);
+        }
+        
+        return grayValue;
     }
     
-    return 0.0f;
+    // 没有检测到线，返回白色区域的值（接近0）
+    float noise = (QRandomGenerator::global()->bounded(100) - 50) / 5000.0f; // ±0.01的噪声
+    return qBound(0.0f, 0.02f + noise, 0.05f); // 白色区域的基础值
 }
 
 float Sensor::detectDistance(const QPointF& worldPosition, float worldAngle, const Road* road)

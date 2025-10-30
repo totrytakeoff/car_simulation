@@ -6,36 +6,42 @@ Car::Car(QObject *parent)
     , m_position(0, 0)
     , m_rotation(0)
     , m_speed(0)
-    , m_width(20.0f)
-    , m_height(10.0f)
-    , m_wheelbase(15.0f)
+    , m_width(16.5f)  // 车宽16.5cm（左侧轮外侧到右侧轮外侧）
+    , m_height(12.0f) // 车长12cm
+    , m_wheelbase(12.0f) // 轴距12cm
     , m_leftMotor(this)
     , m_rightMotor(this)
 {
-    // 创建默认传感器
-    // 前方循线传感器
-    Sensor* frontSensor = new Sensor(Sensor::LINE_FOLLOWER, this);
-    frontSensor->setLocalPosition(QPointF(m_width/2, 0));
-    frontSensor->setAngle(0);
-    m_sensors.push_back(frontSensor);
+    // 创建8路灰度传感器阵列，居中排列
+    float sensorWidth = 0.5f;     // 传感器宽度0.5cm
+    float sensorSpacing = 0.5f;    // 传感器间距0.5cm
+    int numSensors = 8;
     
-    // 左侧循线传感器
-    Sensor* leftSensor = new Sensor(Sensor::LINE_FOLLOWER, this);
-    leftSensor->setLocalPosition(QPointF(0, -m_height/2));
-    leftSensor->setAngle(-M_PI/4);
-    m_sensors.push_back(leftSensor);
+    // 计算传感器阵列的总宽度
+    float totalSensorWidth = numSensors * sensorWidth + (numSensors - 1) * sensorSpacing;
     
-    // 右侧循线传感器
-    Sensor* rightSensor = new Sensor(Sensor::LINE_FOLLOWER, this);
-    rightSensor->setLocalPosition(QPointF(0, m_height/2));
-    rightSensor->setAngle(M_PI/4);
-    m_sensors.push_back(rightSensor);
+    // 计算起始位置，使传感器阵列居中
+    float sensorStartY = -totalSensorWidth / 2.0f + sensorWidth / 2.0f;
+    
+    for (int i = 0; i < numSensors; ++i) {
+        Sensor* graySensor = new Sensor(Sensor::LINE_FOLLOWER, this);
+        
+        // 计算传感器位置：居中排列，从左到右
+        float yOffset = sensorStartY + i * (sensorWidth + sensorSpacing);
+        // 传感器在车前方2cm处，这样可以更早检测到线的变化
+        graySensor->setLocalPosition(QPointF(m_height/2.0f + 2.0f, yOffset));
+        graySensor->setAngle(0);  // 传感器朝向（0度表示向前）
+        graySensor->setRange(10.0f);  // 检测范围10cm，足够检测线
+        graySensor->setFOV(M_PI / 8.0f);  // 22.5度视场角
+        
+        m_sensors.push_back(graySensor);
+    }
     
     // 前方距离传感器
     Sensor* distanceSensor = new Sensor(Sensor::DISTANCE, this);
-    distanceSensor->setLocalPosition(QPointF(m_width/2, 0));
+    distanceSensor->setLocalPosition(QPointF(m_height/2.0f, 0));
     distanceSensor->setAngle(0);
-    distanceSensor->setRange(50.0f);
+    distanceSensor->setRange(30.0f);  // 检测范围30cm
     m_sensors.push_back(distanceSensor);
     
     // 陀螺仪传感器
@@ -132,4 +138,28 @@ void Car::updatePhysics(float deltaTime)
     setRotation(newRotation);
     setPosition(newPosition);
     setSpeed(linearSpeed);
+}
+
+void Car::setWidth(float width)
+{
+    if (qAbs(m_width - width) > 0.001f) {
+        m_width = width;
+        // 可以添加信号通知尺寸变化
+    }
+}
+
+void Car::setHeight(float height)
+{
+    if (qAbs(m_height - height) > 0.001f) {
+        m_height = height;
+        // 可以添加信号通知尺寸变化
+    }
+}
+
+void Car::setWheelbase(float wheelbase)
+{
+    if (qAbs(m_wheelbase - wheelbase) > 0.001f) {
+        m_wheelbase = wheelbase;
+        // 可以添加信号通知尺寸变化
+    }
 }

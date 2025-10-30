@@ -20,6 +20,8 @@ class ControlPanel;
 class DataDisplay;
 class Car;
 class Road;
+class SizeConfigDialog;
+class ControlAlgorithm;
 
 class MainWindow : public QMainWindow
 {
@@ -55,6 +57,7 @@ private slots:
     void zoomIn();
     void zoomOut();
     void fitToScreen();
+    void showSizeConfigDialog();
     
     // 仿真菜单
     void startSimulation();
@@ -66,6 +69,16 @@ private slots:
     // 帮助菜单
     void about();
     void help();
+    
+    // 赛道选择
+    void selectTrackStraight();
+    void selectTrackRightAngle();
+    void selectTrackUTurn();
+    void selectTrackSharpTurn();
+    void selectTrackMultipleS();
+    void selectTrackOval();
+    void selectTrackComplex();
+    void selectTrackZigzag();
     
     // 工具栏
     void onSimulationStateChanged();
@@ -81,6 +94,7 @@ private:
     OpenGLWidget* m_glWidget;
     ControlPanel* m_controlPanel;
     DataDisplay* m_dataDisplay;
+    ControlAlgorithm* m_controlAlgorithm;
     
     // UI组件
     QSplitter* m_mainSplitter;
@@ -99,6 +113,7 @@ private:
     QMenu* m_fileMenu;
     QMenu* m_editMenu;
     QMenu* m_viewMenu;
+    QMenu* m_trackMenu;
     QMenu* m_simulationMenu;
     QMenu* m_helpMenu;
     
@@ -122,6 +137,7 @@ private:
     QAction* m_zoomInAct;
     QAction* m_zoomOutAct;
     QAction* m_fitToScreenAct;
+    QAction* m_sizeConfigAct;
     
     QAction* m_startAct;
     QAction* m_stopAct;

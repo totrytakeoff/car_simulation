@@ -134,10 +134,10 @@ void DataDisplay::setupUI()
     m_sensorDataGroup = new QGroupBox("传感器数据", this);
     QVBoxLayout* sensorLayout = new QVBoxLayout(m_sensorDataGroup);
     
-    m_sensorTable = new QTableWidget(5, 3, this); // 5个传感器，3列
+    m_sensorTable = new QTableWidget(10, 3, this); // 10个传感器（8路灰度+距离+陀螺仪），3列
     m_sensorTable->setHorizontalHeaderLabels({"传感器", "值", "状态"});
     m_sensorTable->horizontalHeader()->setStretchLastSection(true);
-    m_sensorTable->setMaximumHeight(150);
+    m_sensorTable->setMaximumHeight(250);
     
     formatSensorTable();
     sensorLayout->addWidget(m_sensorTable);
@@ -225,12 +225,24 @@ void DataDisplay::updateSensorData()
     if (!m_car) return;
     
     const auto& sensors = m_car->getSensors();
-    for (int i = 0; i < sensors.size() && i < 5; ++i) {
+    for (int i = 0; i < sensors.size() && i < 10; ++i) {
         double value = sensors[i]->getValue();
         bool isActive = sensors[i]->isActive();
         QString status = isActive ? "激活" : "未激活";
+        QString sensorName;
         
-        m_sensorTable->setItem(i, 0, new QTableWidgetItem(QString("传感器 %1").arg(i + 1)));
+        // 根据传感器类型设置名称
+        if (i < 8) {
+            sensorName = QString("灰度%1").arg(i + 1);
+        } else if (i == 8) {
+            sensorName = "距离";
+        } else if (i == 9) {
+            sensorName = "陀螺仪";
+        } else {
+            sensorName = QString("传感器%1").arg(i + 1);
+        }
+        
+        m_sensorTable->setItem(i, 0, new QTableWidgetItem(sensorName));
         m_sensorTable->setItem(i, 1, new QTableWidgetItem(QString::number(value, 'f', 3)));
         m_sensorTable->setItem(i, 2, new QTableWidgetItem(status));
         
@@ -239,6 +251,12 @@ void DataDisplay::updateSensorData()
             m_sensorTable->item(i, 2)->setBackground(QColor(200, 255, 200));
         } else {
             m_sensorTable->item(i, 2)->setBackground(QColor(255, 200, 200));
+        }
+        
+        // 对于灰度传感器，根据值设置背景色（值越高颜色越深）
+        if (i < 8) {
+            int grayValue = static_cast<int>(value * 255);
+            m_sensorTable->item(i, 1)->setBackground(QColor(255 - grayValue, 255 - grayValue, 255 - grayValue));
         }
     }
 }
@@ -292,8 +310,19 @@ void DataDisplay::addLogMessage(const QString& message, const QString& type)
 void DataDisplay::formatSensorTable()
 {
     // 设置传感器表格的初始内容
-    for (int i = 0; i < 5; ++i) {
-        m_sensorTable->setItem(i, 0, new QTableWidgetItem(QString("传感器 %1").arg(i + 1)));
+    for (int i = 0; i < 10; ++i) {
+        QString sensorName;
+        if (i < 8) {
+            sensorName = QString("灰度%1").arg(i + 1);
+        } else if (i == 8) {
+            sensorName = "距离";
+        } else if (i == 9) {
+            sensorName = "陀螺仪";
+        } else {
+            sensorName = QString("传感器%1").arg(i + 1);
+        }
+        
+        m_sensorTable->setItem(i, 0, new QTableWidgetItem(sensorName));
         m_sensorTable->setItem(i, 1, new QTableWidgetItem("0.000"));
         m_sensorTable->setItem(i, 2, new QTableWidgetItem("离线"));
         

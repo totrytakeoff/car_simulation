@@ -18,6 +18,7 @@
 
 class Car;
 class Road;
+class OpenGLWidget;
 
 class ControlPanel : public QWidget
 {
@@ -29,6 +30,8 @@ public:
     // 设置控制对象
     void setCar(Car* car);
     void setRoad(Road* road);
+    void setOpenGLWidget(OpenGLWidget* glWidget);
+    void setControlAlgorithm(class ControlAlgorithm* algorithm);
 
 signals:
     void startSimulation();
@@ -43,6 +46,7 @@ private slots:
     void onCarPositionChanged();
     void onCarRotationChanged();
     void onMotorControlChanged();
+    void onApplyMotors();
     void onStopMotors();
     
     // 道路控制
@@ -77,11 +81,21 @@ private slots:
     void onLoadLineFollowTemplate();
     void onLoadObstacleAvoidTemplate();
     void onLoadParkingTemplate();
+    
+    // PID参数控制
+    void onApplyPID();
+    void onResetPID();
+    
+    // 基础速度控制
+    void onApplyBaseSpeed();
+    void onResetBaseSpeed();
 
 private:
     // 控制对象
     Car* m_car;
     Road* m_road;
+    OpenGLWidget* m_glWidget;
+    class ControlAlgorithm* m_controlAlgorithm;  // 控制算法对象
     
     // 主布局
     QVBoxLayout* m_mainLayout;
@@ -107,6 +121,18 @@ private:
     QDoubleSpinBox* m_carPosXSpin;
     QDoubleSpinBox* m_carPosYSpin;
     QDoubleSpinBox* m_carRotationSpin;
+    QSlider* m_carRotationSlider; // 旋转角度滑块
+    
+    // PID参数控件
+    QDoubleSpinBox* m_kpSpin;
+    QDoubleSpinBox* m_kiSpin;
+    QDoubleSpinBox* m_kdSpin;
+    QDoubleSpinBox* m_maxIntegralSpin;
+    QDoubleSpinBox* m_maxOutputSpin;
+    
+    // 基础速度控件
+    QDoubleSpinBox* m_baseSpeedSpin;
+    QSlider* m_baseSpeedSlider;
     
     // 道路控制标签页
     QWidget* m_roadTab;

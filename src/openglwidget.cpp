@@ -4,6 +4,7 @@
 #include <QtMath>
 #include <QOpenGLShader>
 #include <QMouseEvent>
+#include <QKeyEvent>
 
 OpenGLWidget::OpenGLWidget(QWidget *parent)
     : QOpenGLWidget(parent)
@@ -12,6 +13,8 @@ OpenGLWidget::OpenGLWidget(QWidget *parent)
     , m_zoom(1.0f)
     , m_pan(0, 0)
     , m_mousePressed(false)
+    , m_draggingCar(false)
+    , m_carSelected(false)
     , m_basicShader(nullptr)
     , m_lineShader(nullptr)
     , m_gridShader(nullptr)
@@ -60,15 +63,15 @@ void OpenGLWidget::resetView()
 
 void OpenGLWidget::zoomIn()
 {
-    m_zoom *= 1.2f;
-    m_zoom = qBound(0.1f, m_zoom, 10.0f);
+    m_zoom *= 1.5f;
+    m_zoom = std::max(0.001f, m_zoom); // 只设置最小缩放限制，无上限
     update();
 }
 
 void OpenGLWidget::zoomOut()
 {
-    m_zoom /= 1.2f;
-    m_zoom = qBound(0.1f, m_zoom, 10.0f);
+    m_zoom /= 1.5f;
+    m_zoom = std::max(0.001f, m_zoom); // 只设置最小缩放限制，无上限
     update();
 }
 
@@ -172,21 +175,83 @@ void OpenGLWidget::paintGL()
 void OpenGLWidget::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
+        QPointF mousePos = event->pos();
+        
+        // 检查是否点击小车（不需要Ctrl键）
+        if (m_car) {
+            QPointF carPos = m_car->getPosition();
+            
+            // 将小车世界坐标转换为屏幕坐标
+            QMatrix4x4 mvp = m_projectionMatrix * m_viewMatrix;
+            QVector3D carWorld(carPos.x(), carPos.y(), 0);
+            QVector3D carScreen = mvp.map(carWorld);
+            
+            // 转换到窗口坐标系
+            float carScreenX = (carScreen.x() + 1.0f) * width() / 2.0f;
+            float carScreenY = (1.0f - carScreen.y()) * height() / 2.0f;
+            
+            // 计算鼠标与小车在屏幕上的像素距离
+            float screenDistance = qSqrt(qPow(mousePos.x() - carScreenX, 2) + 
+                                        qPow(mousePos.y() - carScreenY, 2));
+            
+            // 使用固定的屏幕像素范围（50像素），不受缩放影响
+            float clickRangePixels = 50.0f;
+            
+            if (screenDistance <= clickRangePixels) {
+                // 选中小车
+                m_carSelected = true;
+                m_draggingCar = true;
+                
+                // 将鼠标坐标转换为世界坐标
+                QVector3D screenPos(mousePos.x() - width()/2, height()/2 - mousePos.y(), 0);
+                QVector3D worldPos = screenToWorld(screenPos);
+                QPointF worldPoint(worldPos.x(), worldPos.y());
+                
+                // 记录拖动偏移
+                m_carDragOffset = worldPoint - carPos;
+                m_lastMousePos = mousePos;
+                
+                setCursor(Qt::ClosedHandCursor);
+                update(); // 刷新显示选中状态
+                return;
+            }
+        }
+        
+        // 点击空白处，取消选中
+        m_carSelected = false;
+        update();
+        
+        // 否则开始平移视图
         m_mousePressed = true;
-        m_lastMousePos = event->pos();
+        m_lastMousePos = mousePos;
         setCursor(Qt::ClosedHandCursor);
     }
 }
 
 void OpenGLWidget::mouseMoveEvent(QMouseEvent* event)
 {
-    if (m_mousePressed) {
-        QPointF currentPos = event->pos();
+    QPointF currentPos = event->pos();
+    
+    if (m_draggingCar && m_car) {
+        // 拖拽小车 - 使用简单直接的delta计算，完全跟手
         QPointF delta = currentPos - m_lastMousePos;
         
-        // 平移视图
-        m_pan += delta / m_zoom;
+        // 将屏幕像素差转换为世界坐标差
+        // 屏幕坐标：Y向下为正
+        // 世界坐标：Y向上为正（OpenGL标准）
+        // 所以Y需要反向，X不变
+        QPointF worldDelta(delta.x() / m_zoom, -delta.y() / m_zoom);
         
+        // 直接更新小车位置
+        QPointF currentCarPos = m_car->getPosition();
+        m_car->setPosition(currentCarPos + worldDelta);
+        
+        m_lastMousePos = currentPos;
+        update();
+    } else if (m_mousePressed) {
+        // 平移视图 - Y轴同样需要反向
+        QPointF delta = currentPos - m_lastMousePos;
+        m_pan += QPointF(delta.x() / m_zoom, -delta.y() / m_zoom);
         m_lastMousePos = currentPos;
         update();
     }
@@ -196,7 +261,14 @@ void OpenGLWidget::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
         m_mousePressed = false;
-        setCursor(Qt::ArrowCursor);
+        m_draggingCar = false;
+        
+        // 如果小车被选中，显示手型光标
+        if (m_carSelected) {
+            setCursor(Qt::OpenHandCursor);
+        } else {
+            setCursor(Qt::ArrowCursor);
+        }
     }
 }
 
@@ -208,6 +280,78 @@ void OpenGLWidget::wheelEvent(QWheelEvent* event)
         zoomIn();
     } else {
         zoomOut();
+    }
+}
+
+void OpenGLWidget::keyPressEvent(QKeyEvent* event)
+{
+    if (!m_car || !m_carSelected) {
+        QOpenGLWidget::keyPressEvent(event);
+        return;
+    }
+    
+    QPointF pos = m_car->getPosition();
+    float rotationRadians = m_car->getRotation();
+    float rotationDegrees = qRadiansToDegrees(rotationRadians);
+    bool needUpdate = true;
+    
+    // 移动步长：细调1单位，粗调5单位
+    float moveStep = (event->modifiers() & Qt::ShiftModifier) ? 5.0f : 1.0f;
+    // 旋转步长：细调1度，粗调5度
+    float rotateStepDegrees = (event->modifiers() & Qt::ShiftModifier) ? 5.0f : 1.0f;
+    
+    switch (event->key()) {
+    case Qt::Key_Up:        // 上箭头：向前移动
+    case Qt::Key_W:
+        pos.setY(pos.y() + moveStep);
+        break;
+        
+    case Qt::Key_Down:      // 下箭头：向后移动
+    case Qt::Key_S:
+        pos.setY(pos.y() - moveStep);
+        break;
+        
+    case Qt::Key_Left:      // 左箭头：向左移动
+    case Qt::Key_A:
+        pos.setX(pos.x() - moveStep);
+        break;
+        
+    case Qt::Key_Right:     // 右箭头：向右移动
+    case Qt::Key_D:
+        pos.setX(pos.x() + moveStep);
+        break;
+        
+    case Qt::Key_Q:         // Q键：逆时针旋转
+        rotationDegrees -= rotateStepDegrees;
+        if (rotationDegrees < 0.0f) rotationDegrees += 360.0f;
+        rotationRadians = qDegreesToRadians(rotationDegrees);
+        break;
+        
+    case Qt::Key_E:         // E键：顺时针旋转
+        rotationDegrees += rotateStepDegrees;
+        if (rotationDegrees >= 360.0f) rotationDegrees -= 360.0f;
+        rotationRadians = qDegreesToRadians(rotationDegrees);
+        break;
+        
+    case Qt::Key_R:         // R键：重置角度为0
+        rotationRadians = 0.0f;
+        break;
+        
+    case Qt::Key_Escape:    // ESC键：取消选中
+        m_carSelected = false;
+        setCursor(Qt::ArrowCursor);
+        break;
+        
+    default:
+        needUpdate = false;
+        QOpenGLWidget::keyPressEvent(event);
+        break;
+    }
+    
+    if (needUpdate && event->key() != Qt::Key_Escape) {
+        m_car->setPosition(pos);
+        m_car->setRotation(rotationRadians);
+        update();
     }
 }
 
@@ -385,7 +529,7 @@ void OpenGLWidget::renderRoad()
         glEnd();
     }
     
-    // 绘制中心线
+    // 绘制中心线（加粗线条）
     if (m_lineShader) {
         m_lineShader->bind();
         setUniformMatrix(m_lineShader, "projection", m_projectionMatrix);
@@ -395,9 +539,58 @@ void OpenGLWidget::renderRoad()
         
         QVector<QPointF> lineVertices = m_road->getLineVertices();
         if (lineVertices.size() >= 2) {
-            glBegin(GL_LINE_STRIP);
-            for (const QPointF& vertex : lineVertices) {
-                glVertex3f(vertex.x(), vertex.y(), 0);
+            // 绘制粗线条（使用三角形带绘制真正的粗线）
+            float lineWidth = 2.5f; // 2.5cm宽的线条，符合真实比例
+            
+            glBegin(GL_TRIANGLE_STRIP);
+            for (int i = 0; i < lineVertices.size(); ++i) {
+                QPointF current = lineVertices[i];
+                
+                if (i == 0) {
+                    // 第一个点
+                    QPointF next = lineVertices[i + 1];
+                    QPointF dir = next - current;
+                    QPointF normal(-dir.y(), dir.x());
+                    normal /= qSqrt(normal.x() * normal.x() + normal.y() * normal.y());
+                    
+                    QPointF left = current + normal * (lineWidth / 2.0f);
+                    QPointF right = current - normal * (lineWidth / 2.0f);
+                    
+                    glVertex3f(left.x(), left.y(), 0);
+                    glVertex3f(right.x(), right.y(), 0);
+                } else if (i == lineVertices.size() - 1) {
+                    // 最后一个点
+                    QPointF prev = lineVertices[i - 1];
+                    QPointF dir = current - prev;
+                    QPointF normal(-dir.y(), dir.x());
+                    normal /= qSqrt(normal.x() * normal.x() + normal.y() * normal.y());
+                    
+                    QPointF left = current + normal * (lineWidth / 2.0f);
+                    QPointF right = current - normal * (lineWidth / 2.0f);
+                    
+                    glVertex3f(left.x(), left.y(), 0);
+                    glVertex3f(right.x(), right.y(), 0);
+                } else {
+                    // 中间点
+                    QPointF prev = lineVertices[i - 1];
+                    QPointF next = lineVertices[i + 1];
+                    QPointF dir1 = current - prev;
+                    QPointF dir2 = next - current;
+                    
+                    QPointF normal1(-dir1.y(), dir1.x());
+                    QPointF normal2(-dir2.y(), dir2.x());
+                    normal1 /= qSqrt(normal1.x() * normal1.x() + normal1.y() * normal1.y());
+                    normal2 /= qSqrt(normal2.x() * normal2.x() + normal2.y() * normal2.y());
+                    
+                    QPointF avgNormal = (normal1 + normal2) / 2.0f;
+                    avgNormal /= qSqrt(avgNormal.x() * avgNormal.x() + avgNormal.y() * avgNormal.y());
+                    
+                    QPointF left = current + avgNormal * (lineWidth / 2.0f);
+                    QPointF right = current - avgNormal * (lineWidth / 2.0f);
+                    
+                    glVertex3f(left.x(), left.y(), 0);
+                    glVertex3f(right.x(), right.y(), 0);
+                }
             }
             glEnd();
         }
@@ -489,6 +682,58 @@ void OpenGLWidget::renderCar()
     glVertex3f(-width/4 - wheelWidth/2, height/2 + wheelHeight, 0);
     glEnd();
     
+    // 如果小车被选中，绘制选中框
+    if (m_carSelected) {
+        glLineWidth(3.0f);
+        setUniformColor(m_basicShader, "color", QColor(255, 200, 0)); // 金黄色高亮
+        
+        float padding = 5.0f; // 选中框边距
+        glBegin(GL_LINE_LOOP);
+        glVertex3f(-width/2 - padding, -height/2 - padding, 0);
+        glVertex3f(width/2 + padding, -height/2 - padding, 0);
+        glVertex3f(width/2 + padding, height/2 + padding, 0);
+        glVertex3f(-width/2 - padding, height/2 + padding, 0);
+        glEnd();
+        
+        // 绘制四个角的标记
+        float cornerSize = 8.0f;
+        glLineWidth(4.0f);
+        
+        // 左上角
+        glBegin(GL_LINES);
+        glVertex3f(-width/2 - padding, height/2 + padding, 0);
+        glVertex3f(-width/2 - padding + cornerSize, height/2 + padding, 0);
+        glVertex3f(-width/2 - padding, height/2 + padding, 0);
+        glVertex3f(-width/2 - padding, height/2 + padding - cornerSize, 0);
+        glEnd();
+        
+        // 右上角
+        glBegin(GL_LINES);
+        glVertex3f(width/2 + padding, height/2 + padding, 0);
+        glVertex3f(width/2 + padding - cornerSize, height/2 + padding, 0);
+        glVertex3f(width/2 + padding, height/2 + padding, 0);
+        glVertex3f(width/2 + padding, height/2 + padding - cornerSize, 0);
+        glEnd();
+        
+        // 左下角
+        glBegin(GL_LINES);
+        glVertex3f(-width/2 - padding, -height/2 - padding, 0);
+        glVertex3f(-width/2 - padding + cornerSize, -height/2 - padding, 0);
+        glVertex3f(-width/2 - padding, -height/2 - padding, 0);
+        glVertex3f(-width/2 - padding, -height/2 - padding + cornerSize, 0);
+        glEnd();
+        
+        // 右下角
+        glBegin(GL_LINES);
+        glVertex3f(width/2 + padding, -height/2 - padding, 0);
+        glVertex3f(width/2 + padding - cornerSize, -height/2 - padding, 0);
+        glVertex3f(width/2 + padding, -height/2 - padding, 0);
+        glVertex3f(width/2 + padding, -height/2 - padding + cornerSize, 0);
+        glEnd();
+        
+        glLineWidth(1.0f); // 恢复默认线宽
+    }
+    
     m_basicShader->release();
 }
 
@@ -540,9 +785,15 @@ void OpenGLWidget::renderSensors()
         
         setUniformColor(m_basicShader, "color", sensorColor);
         
-        // 绘制传感器点
-        glBegin(GL_POINTS);
-        glVertex3f(0, 0, 0);
+        // 绘制传感器（合适的大小，避免重叠）
+        float sensorSize = 0.4f; // 0.4cm的传感器尺寸，调小一半
+        glBegin(GL_TRIANGLE_FAN);
+        glVertex3f(0, 0, 0); // 中心点
+        int segments = 8;
+        for (int i = 0; i <= segments; ++i) {
+            float angle = 2.0f * M_PI * i / segments;
+            glVertex3f(qCos(angle) * sensorSize, qSin(angle) * sensorSize, 0);
+        }
         glEnd();
     }
     
@@ -653,4 +904,23 @@ void OpenGLWidget::setUniformColor(QOpenGLShaderProgram* shader, const char* nam
 void OpenGLWidget::setUniformFloat(QOpenGLShaderProgram* shader, const char* name, float value)
 {
     shader->setUniformValue(name, value);
+}
+
+QVector3D OpenGLWidget::screenToWorld(const QVector3D& screenPos) const
+{
+    // 简化的坐标转换：直接使用视图变换的逆变换
+    QMatrix4x4 inverseView = m_viewMatrix.inverted();
+    
+    // 屏幕坐标转视图坐标（考虑缩放和平移）
+    QVector4D viewPos(
+        (screenPos.x() - width()/2.0f) / m_zoom - m_pan.x(),
+        (-screenPos.y() + height()/2.0f) / m_zoom - m_pan.y(),
+        screenPos.z(),
+        1.0f
+    );
+    
+    // 视图坐标转世界坐标
+    QVector4D world = inverseView * viewPos;
+    
+    return QVector3D(world.x(), world.y(), world.z());
 }

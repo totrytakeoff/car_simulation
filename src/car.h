@@ -30,6 +30,11 @@ public:
     float getHeight() const { return m_height; }
     float getWheelbase() const { return m_wheelbase; }
     
+    // 设置物理参数
+    void setWidth(float width);
+    void setHeight(float height);
+    void setWheelbase(float wheelbase);
+    
     // 电机和传感器访问
     Motor* getLeftMotor() { return &m_leftMotor; }
     Motor* getRightMotor() { return &m_rightMotor; }

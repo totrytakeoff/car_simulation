@@ -4,8 +4,12 @@ project(CarSimulator)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Find Qt5 components
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets OpenGL)
+# Specify MinGW compiler
+set(CMAKE_C_COMPILER gcc)
+set(CMAKE_CXX_COMPILER g++)
+
+# Find Qt6 components
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets OpenGL OpenGLWidgets)
 
 # Enable OpenGL
 find_package(OpenGL REQUIRED)
@@ -27,6 +31,7 @@ set(SOURCES
     src/controlpanel.cpp
     src/datadisplay.cpp
     src/controlalgorithm.cpp
+    src/sizeconfigdialog.cpp
 )
 
 # Header files
@@ -40,16 +45,18 @@ set(HEADERS
     src/controlpanel.h
     src/datadisplay.h
     src/controlalgorithm.h
+    src/sizeconfigdialog.h
 )
 
 # Create executable
 add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 
-# Link Qt5 libraries
+# Link Qt6 libraries
 target_link_libraries(${PROJECT_NAME} 
-    Qt5::Core 
-    Qt5::Widgets 
-    Qt5::OpenGL
+    Qt6::Core 
+    Qt6::Widgets 
+    Qt6::OpenGL
+    Qt6::OpenGLWidgets
     ${OPENGL_LIBRARIES}
 )
 

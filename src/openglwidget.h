@@ -52,6 +52,9 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    
+    // 键盘事件
+    void keyPressEvent(QKeyEvent* event) override;
 
 public slots:
     void startAnimation();
@@ -74,6 +77,11 @@ private:
     QPointF m_pan;
     QPointF m_lastMousePos;
     bool m_mousePressed;
+    
+    // 小车拖拽和选中
+    bool m_draggingCar;
+    QPointF m_carDragOffset;
+    bool m_carSelected;  // 小车是否被选中
     
     // 着色器程序
     QOpenGLShaderProgram* m_basicShader;
