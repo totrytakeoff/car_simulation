@@ -3,15 +3,20 @@
 
 #include <QOpenGLWidget>
 #include <QOpenGLFunctions>
-#include <QOpenGLShaderProgram>
-#include <QMatrix4x4>
 #include <QTimer>
 #include <QMouseEvent>
 #include <QWheelEvent>
 
 class Car;
 class Road;
+class BaseRenderer;
+class Renderer2D;
+class Renderer3D;
 
+/**
+ * OpenGLWidget - 渲染器管理器
+ * 负责在2D和3D渲染器之间切换，并将事件分发给当前激活的渲染器
+ */
 class OpenGLWidget : public QOpenGLWidget, protected QOpenGLFunctions
 {
     Q_OBJECT
@@ -20,7 +25,7 @@ public:
     explicit OpenGLWidget(QWidget *parent = nullptr);
     ~OpenGLWidget();
     
-    // 设置场景对象
+    // 场景对象
     void setCar(Car* car);
     void setRoad(Road* road);
     
@@ -31,18 +36,23 @@ public:
     void fitToScreen();
     
     // 渲染选项
-    void setShowGrid(bool show) { m_showGrid = show; update(); }
-    void setShowSensors(bool show) { m_showSensors = show; update(); }
-    void setShowSensorRays(bool show) { m_showSensorRays = show; update(); }
-    void setShowCoordinates(bool show) { m_showCoordinates = show; update(); }
+    void setShowGrid(bool show);
+    void setShowSensors(bool show);
+    void setShowSensorRays(bool show);
+    void setShowCoordinates(bool show);
     
-    bool getShowGrid() const { return m_showGrid; }
-    bool getShowSensors() const { return m_showSensors; }
-    bool getShowSensorRays() const { return m_showSensorRays; }
-    bool getShowCoordinates() const { return m_showCoordinates; }
+    bool getShowGrid() const;
+    bool getShowSensors() const;
+    bool getShowSensorRays() const;
+    bool getShowCoordinates() const;
+    
+    // 3D模式切换
+    void set3DMode(bool enabled);
+    bool is3DMode() const { return m_3DMode; }
+    void reset3DView();
 
 protected:
-    // OpenGL 事件
+    // OpenGL事件
     void initializeGL() override;
     void resizeGL(int w, int h) override;
     void paintGL() override;
@@ -69,64 +79,21 @@ private:
     Car* m_car;
     Road* m_road;
     
-    // 相机参数
-    QMatrix4x4 m_projectionMatrix;
-    QMatrix4x4 m_viewMatrix;
-    QMatrix4x4 m_modelMatrix;
-    float m_zoom;
-    QPointF m_pan;
-    QPointF m_lastMousePos;
-    bool m_mousePressed;
+    // 渲染器（2D和3D完全独立）
+    Renderer2D* m_renderer2D;
+    Renderer3D* m_renderer3D;
+    BaseRenderer* m_currentRenderer;  // 当前激活的渲染器
     
-    // 小车拖拽和选中
-    bool m_draggingCar;
-    QPointF m_carDragOffset;
-    bool m_carSelected;  // 小车是否被选中
-    
-    // 着色器程序
-    QOpenGLShaderProgram* m_basicShader;
-    QOpenGLShaderProgram* m_lineShader;
-    QOpenGLShaderProgram* m_gridShader;
-    
-    // 渲染选项
-    bool m_showGrid;
-    bool m_showSensors;
-    bool m_showSensorRays;
-    bool m_showCoordinates;
+    // 模式标志
+    bool m_3DMode;
     
     // 动画
     QTimer* m_animationTimer;
     float m_animationSpeed;
     
-    // 着色器方法
-    void createShaders();
-    void setupBasicShader();
-    void setupLineShader();
-    void setupGridShader();
-    
-    // 渲染方法
-    void renderGrid();
-    void renderRoad();
-    void renderCar();
-    void renderSensors();
-    void renderSensorRays();
-    void renderCoordinates();
-    
-    // 辅助方法
-    void drawLine(const QVector3D& start, const QVector3D& end, const QColor& color, float width = 1.0f);
-    void drawRectangle(const QVector3D& center, float width, float height, const QColor& color);
-    void drawCircle(const QVector3D& center, float radius, const QColor& color, int segments = 32);
-    void drawPolygon(const QVector<QVector3D>& vertices, const QColor& color);
-    
-    // 坐标转换
-    QVector3D worldToScreen(const QVector3D& worldPos) const;
-    QVector3D screenToWorld(const QVector3D& screenPos) const;
-    
-    // 着色器工具
-    void setUniformMatrix(QOpenGLShaderProgram* shader, const char* name, const QMatrix4x4& matrix);
-    void setUniformVector(QOpenGLShaderProgram* shader, const char* name, const QVector3D& vector);
-    void setUniformColor(QOpenGLShaderProgram* shader, const char* name, const QColor& color);
-    void setUniformFloat(QOpenGLShaderProgram* shader, const char* name, float value);
+    // 获取当前激活的渲染器
+    BaseRenderer* getActiveRenderer();
+    BaseRenderer* getActiveRenderer() const;
 };
 
 #endif // OPENGLWIDGET_H

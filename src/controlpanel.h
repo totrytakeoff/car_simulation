@@ -181,6 +181,7 @@ private:
     QCheckBox* m_showRaysCheck;
     QCheckBox* m_showSensorRaysCheck;
     QCheckBox* m_showCoordinatesCheck;
+    QCheckBox* m_3DModeCheck;  // 3D模式切换
     
     // 代码编辑标签页
     QWidget* m_codeTab;

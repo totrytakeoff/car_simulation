@@ -244,6 +244,22 @@ void MainWindow::fitToScreen()
     }
 }
 
+void MainWindow::toggle3DMode()
+{
+    if (m_glWidget) {
+        bool is3D = m_glWidget->is3DMode();
+        m_glWidget->set3DMode(!is3D);
+        
+        // 更新按钮文本
+        if (m_toggle3DAct) {
+            m_toggle3DAct->setText(is3D ? "3D视图(&3)" : "2D视图(&2)");
+        }
+        
+        // 更新状态栏
+        m_statusLabel->setText(is3D ? "已切换到2D模式" : "已切换到3D模式");
+    }
+}
+
 void MainWindow::showSizeConfigDialog()
 {
     SizeConfigDialog dialog(this);
@@ -672,6 +688,16 @@ void MainWindow::setupMenuBar()
     m_fitToScreenAct->setStatusTip("适应屏幕大小");
     connect(m_fitToScreenAct, &QAction::triggered, this, &MainWindow::fitToScreen);
     m_viewMenu->addAction(m_fitToScreenAct);
+    
+    m_viewMenu->addSeparator();
+    
+    // 3D切换按钮
+    m_toggle3DAct = new QAction("3D视图(&3)", this);
+    m_toggle3DAct->setShortcut(QKeySequence(Qt::Key_F3));
+    m_toggle3DAct->setStatusTip("切换2D/3D视图模式（F3）");
+    m_toggle3DAct->setCheckable(true);
+    connect(m_toggle3DAct, &QAction::triggered, this, &MainWindow::toggle3DMode);
+    m_viewMenu->addAction(m_toggle3DAct);
     
     // 赛道菜单
     m_trackMenu = menuBar()->addMenu("赛道(&T)");

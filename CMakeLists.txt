@@ -24,6 +24,8 @@ set(SOURCES
     src/main.cpp
     src/mainwindow.cpp
     src/openglwidget.cpp
+    src/renderer2d.cpp
+    src/renderer3d.cpp
     src/car.cpp
     src/road.cpp
     src/sensor.cpp
@@ -38,6 +40,9 @@ set(SOURCES
 set(HEADERS
     src/mainwindow.h
     src/openglwidget.h
+    src/baserenderer.h
+    src/renderer2d.h
+    src/renderer3d.h
     src/car.h
     src/road.h
     src/sensor.h

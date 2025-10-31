@@ -169,11 +169,15 @@ void ControlPanel::setupSimulationTab()
     m_showSensorsCheck = new QCheckBox("显示传感器");
     m_showSensorRaysCheck = new QCheckBox("显示传感器射线");
     m_showCoordinatesCheck = new QCheckBox("显示坐标轴");
+    m_3DModeCheck = new QCheckBox("3D模式");
+    m_3DModeCheck->setToolTip("切换到三维渲染模式");
     
     displayLayout->addWidget(m_showGridCheck);
     displayLayout->addWidget(m_showSensorsCheck);
     displayLayout->addWidget(m_showSensorRaysCheck);
     displayLayout->addWidget(m_showCoordinatesCheck);
+    displayLayout->addWidget(new QLabel(""));  // 分隔线
+    displayLayout->addWidget(m_3DModeCheck);
     
     layout->addWidget(displayGroup);
     
@@ -192,6 +196,7 @@ void ControlPanel::setupSimulationTab()
     connect(m_showSensorsCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
     connect(m_showSensorRaysCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
     connect(m_showCoordinatesCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
+    connect(m_3DModeCheck, &QCheckBox::toggled, this, &ControlPanel::onRenderOptionChanged);
 }
 
 void ControlPanel::setupCarTab()
@@ -1087,6 +1092,9 @@ void ControlPanel::onRenderOptionChanged()
     m_glWidget->setShowSensors(m_showSensorsCheck->isChecked());
     m_glWidget->setShowSensorRays(m_showSensorRaysCheck->isChecked());
     m_glWidget->setShowCoordinates(m_showCoordinatesCheck->isChecked());
+    
+    // 切换3D模式
+    m_glWidget->set3DMode(m_3DModeCheck->isChecked());
 }
 
 void ControlPanel::onApplyPID()

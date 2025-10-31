@@ -58,6 +58,7 @@ private slots:
     void zoomOut();
     void fitToScreen();
     void showSizeConfigDialog();
+    void toggle3DMode();
     
     // 仿真菜单
     void startSimulation();
@@ -138,6 +139,7 @@ private:
     QAction* m_zoomOutAct;
     QAction* m_fitToScreenAct;
     QAction* m_sizeConfigAct;
+    QAction* m_toggle3DAct;
     
     QAction* m_startAct;
     QAction* m_stopAct;
